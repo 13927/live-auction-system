@@ -48,6 +48,35 @@ app.post('/api/auctions/:id/cancel', async (req, res) => {
   }
 });
 
+app.get('/api/products', async (req, res) => {
+  const products = await prisma.product.findMany();
+  res.json({ success: true, data: products });
+});
+
+app.post('/api/products', async (req, res) => {
+  try {
+    const product = await prisma.product.create({ data: req.body });
+    res.json({ success: true, data: product });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+app.get('/api/auctions', async (req, res) => {
+  const auctions = await prisma.auction.findMany({ orderBy: { createdAt: 'desc' } });
+  res.json({ success: true, data: auctions });
+});
+
+app.post('/api/auctions', async (req, res) => {
+  try {
+    const auction = await prisma.auction.create({ data: req.body });
+    await auctionService.initAuctionLiveData(auction.id);
+    res.json({ success: true, data: auction });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
 server.listen(PORT, () => {
   console.log(`🚀 Server is running on port ${PORT}`);
   console.log(`📡 WebSocket server initialized`);

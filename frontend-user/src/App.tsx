@@ -14,7 +14,10 @@ function App() {
   const [isConnected, setIsConnected] = useState(false);
   const [showPriceAnim, setShowPriceAnim] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
+  const [showLeadModal, setShowLeadModal] = useState(false);
+  const [showOverModal, setShowOverModal] = useState(false);
   const lastPriceRef = useRef(0);
+  const myLastRankRef = useRef(-1);
 
   useEffect(() => {
     const newSocket = io(SERVER_URL, {
@@ -49,6 +52,16 @@ function App() {
 
     newSocket.on('ranking_update', (data) => {
       setRanking(data);
+      const myRank = data.findIndex((item: any) => item.userId === USER_ID);
+      if (myRank === 0 && myLastRankRef.current !== 0) {
+        setShowLeadModal(true);
+        setTimeout(() => setShowLeadModal(false), 2000);
+      }
+      if (myRank > 0 && myLastRankRef.current === 0) {
+        setShowOverModal(true);
+        setTimeout(() => setShowOverModal(false), 2000);
+      }
+      myLastRankRef.current = myRank;
     });
 
     newSocket.on('auction_extended', (data) => {
@@ -101,6 +114,24 @@ function App() {
       {notification && (
         <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 bg-red-600 text-white px-6 py-3 rounded-lg shadow-2xl animate-bounce">
           {notification}
+        </div>
+      )}
+
+      {showLeadModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+          <div className="text-center animate-bounce">
+            <div className="text-8xl mb-4">🎉</div>
+            <p className="text-3xl font-bold text-yellow-400">恭喜领先！</p>
+          </div>
+        </div>
+      )}
+
+      {showOverModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+          <div className="text-center animate-pulse">
+            <div className="text-8xl mb-4">⚡</div>
+            <p className="text-3xl font-bold text-red-500">您已被超越！</p>
+          </div>
         </div>
       )}
 
