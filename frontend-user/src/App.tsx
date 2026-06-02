@@ -36,6 +36,13 @@ function App() {
       setIsConnected(false);
     });
 
+    newSocket.on('state_snapshot', (data) => {
+      setCurrentPrice(data.currentPrice);
+      setRemainTime(data.remainTime);
+      setTotalBids(data.totalBids);
+      lastPriceRef.current = data.currentPrice;
+    });
+
     newSocket.on('countdown_tick', (data) => {
       setRemainTime(data.remainTime);
     });

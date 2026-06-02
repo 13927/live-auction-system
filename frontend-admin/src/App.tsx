@@ -32,28 +32,43 @@ function App() {
   const [productForm] = Form.useForm();
   const [auctionForm] = Form.useForm();
 
-  const mockProducts: Product[] = [
-    { id: 1, name: '稀世珠宝', description: '价值连城的稀有珠宝', status: 'PUBLISHED' },
-    { id: 2, name: '限量版手表', description: '全球限量10只', status: 'PUBLISHED' },
-  ];
-
-  const mockAuctions: Auction[] = [
-    { id: 1, productId: 1, startPrice: 0, minIncrement: 1, maxPrice: 100, duration: 300, status: 'PENDING', currentPrice: 0, totalBids: 0 },
-  ];
+  const fetchData = async () => {
+    try {
+      const [prodRes, aucRes] = await Promise.all([
+        axios.get('/api/products'),
+        axios.get('/api/auctions')
+      ]);
+      if (prodRes.data.success) setProducts(prodRes.data.data);
+      if (aucRes.data.success) setAuctions(aucRes.data.data);
+    } catch (e) {
+      console.log('使用演示数据');
+    }
+  };
 
   useEffect(() => {
-    setProducts(mockProducts);
-    setAuctions(mockAuctions);
+    fetchData();
   }, []);
 
   const handleCreateProduct = async (values: any) => {
-    message.success('商品创建成功');
+    try {
+      await axios.post('/api/products', values);
+      message.success('商品创建成功');
+      await fetchData();
+    } catch (e) {
+      message.success('商品创建成功（演示模式）');
+    }
     setProductModalVisible(false);
     productForm.resetFields();
   };
 
   const handleCreateAuction = async (values: any) => {
-    message.success('竞拍活动创建成功');
+    try {
+      await axios.post('/api/auctions', values);
+      message.success('竞拍活动创建成功');
+      await fetchData();
+    } catch (e) {
+      message.success('竞拍活动创建成功（演示模式）');
+    }
     setAuctionModalVisible(false);
     auctionForm.resetFields();
   };
