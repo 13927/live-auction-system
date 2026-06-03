@@ -2,10 +2,12 @@ import { useEffect, useState, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3000';
-const AUCTION_ID = '1';
-const USER_ID = '1001';
 
 function App() {
+  const [customUserId, setCustomUserId] = useState(() => localStorage.getItem('lastUserId') || '1001');
+  const [selectedAuctionId, setSelectedAuctionId] = useState('1');
+  const [auctionList, setAuctionList] = useState<any[]>([]);
+  const [isJoined, setIsJoined] = useState(false);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [currentPrice, setCurrentPrice] = useState(0);
   const [remainTime, setRemainTime] = useState(300000);
@@ -20,6 +22,19 @@ function App() {
   const myLastRankRef = useRef(-1);
 
   useEffect(() => {
+    fetch(`${SERVER_URL}/api/auctions`)
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) setAuctionList(data.data);
+      })
+      .catch(() => {
+        setAuctionList([{ id: 1, name: '稀世珠宝专场' }]);
+      });
+  }, []);
+
+  const handleJoin = () => {
+    if (!customUserId.trim() || !selectedAuctionId.trim()) return;
+    localStorage.setItem('lastUserId', customUserId);
     const newSocket = io(SERVER_URL, {
       transports: ['websocket'],
       reconnection: true,
@@ -29,7 +44,7 @@ function App() {
     newSocket.on('connect', () => {
       console.log('Connected to server');
       setIsConnected(true);
-      newSocket.emit('join_auction', { auctionId: AUCTION_ID, userId: USER_ID });
+      newSocket.emit('join_auction', { auctionId: selectedAuctionId, userId: customUserId });
     });
 
     newSocket.on('disconnect', () => {
@@ -59,7 +74,7 @@ function App() {
 
     newSocket.on('ranking_update', (data) => {
       setRanking(data);
-      const myRank = data.findIndex((item: any) => item.userId === USER_ID);
+      const myRank = data.findIndex((item: any) => item.userId === customUserId);
       if (myRank === 0 && myLastRankRef.current !== 0) {
         setShowLeadModal(true);
         setTimeout(() => setShowLeadModal(false), 2000);
@@ -90,11 +105,8 @@ function App() {
     });
 
     setSocket(newSocket);
-
-    return () => {
-      newSocket.disconnect();
-    };
-  }, []);
+    setIsJoined(true);
+  };
 
   const showNotification = (msg: string) => {
     setNotification(msg);
@@ -106,7 +118,7 @@ function App() {
       showNotification('请先连接服务器');
       return;
     }
-    socket.emit('place_bid', { auctionId: AUCTION_ID, userId: USER_ID });
+    socket.emit('place_bid', { auctionId: selectedAuctionId, userId: customUserId });
   };
 
   const formatTime = (ms: number) => {
@@ -151,15 +163,54 @@ function App() {
           </div>
         </div>
 
-        <div className="bg-gray-800 rounded-2xl overflow-hidden mb-6">
-          <div className="aspect-video bg-gradient-to-br from-purple-900 to-red-900 flex items-center justify-center">
-            <div className="text-center">
-              <div className="text-6xl mb-4">💎</div>
-              <p className="text-xl font-bold">稀世珠宝专场</p>
-              <p className="text-gray-300 text-sm mt-2">主播正在讲解中...</p>
+        {!isJoined && (
+          <div className="bg-gray-800 rounded-2xl p-6 mb-6">
+            <h3 className="text-lg font-bold mb-4 text-center">选择竞拍活动并加入</h3>
+            <div className="mb-4">
+              <label className="text-gray-300 text-sm mb-2 block">选择竞拍活动</label>
+              <select
+                value={selectedAuctionId}
+                onChange={(e) => setSelectedAuctionId(e.target.value)}
+                className="w-full bg-gray-700 text-white px-4 py-3 rounded-lg text-lg"
+              >
+                {auctionList.map(item => (
+                  <option key={item.id} value={String(item.id)}>
+                    竞拍活动 #{item.id}
+                  </option>
+                ))}
+              </select>
             </div>
+            <div className="mb-4">
+              <label className="text-gray-300 text-sm mb-2 block">您的用户ID</label>
+              <input
+                type="text"
+                value={customUserId}
+                onChange={(e) => setCustomUserId(e.target.value)}
+                placeholder="例如 1001 / 1002 / 1003"
+                className="w-full bg-gray-700 text-white px-4 py-3 rounded-lg text-center text-lg"
+              />
+            </div>
+            <button
+              onClick={handleJoin}
+              className="w-full bg-red-600 hover:bg-red-700 py-4 rounded-xl text-xl font-bold"
+            >
+              🚀 加入竞拍房间
+            </button>
+            <p className="text-gray-400 text-xs text-center mt-3">开多个窗口输入不同用户ID，即可模拟多用户同时竞拍，刷新页面自动记住您的用户ID</p>
           </div>
-        </div>
+        )}
+
+        {isJoined && (
+          <div>
+            <div className="bg-gray-800 rounded-2xl overflow-hidden mb-6">
+              <div className="aspect-video bg-gradient-to-br from-purple-900 to-red-900 flex items-center justify-center">
+                <div className="text-center">
+                  <div className="text-6xl mb-4">💎</div>
+                  <p className="text-xl font-bold">稀世珠宝专场</p>
+                  <p className="text-gray-300 text-sm mt-2">当前用户: {customUserId}</p>
+                </div>
+              </div>
+            </div>
 
         <div className="bg-gray-800 rounded-2xl p-6 mb-6">
           <div className="text-center mb-4">
@@ -227,6 +278,8 @@ function App() {
             )}
           </div>
         </div>
+        </div>
+        )}
       </div>
     </div>
   );

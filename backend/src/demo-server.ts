@@ -17,90 +17,18 @@ const io = new Server(server, {
   }
 });
 
-let currentPrice = 0;
-let remainTime = 300000;
-let totalBids = 0;
-let ranking: { userId: string; price: number }[] = [];
-let isAuctionRunning = false;
-let demoLock = false;
+interface AuctionState {
+  id: number;
+  currentPrice: number;
+  remainTime: number;
+  totalBids: number;
+  ranking: { userId: string; price: number }[];
+  isRunning: boolean;
+  lock: boolean;
+  countdownTimer: NodeJS.Timeout | null;
+}
 
-io.on('connection', (socket) => {
-  console.log('新用户连接:', socket.id);
-
-  socket.on('join_auction', (data) => {
-    const roomName = `auction:${data.auctionId}`;
-    socket.join(roomName);
-    console.log(`用户 ${data.userId} 加入竞拍房间`);
-    socket.emit('state_snapshot', {
-      currentPrice,
-      remainTime,
-      totalBids,
-      isAuctionRunning
-    });
-    socket.emit('ranking_update', ranking);
-  });
-
-  const acquireLock = async () => {
-    for (let i = 0; i < 10; i++) {
-      if (!demoLock) {
-        demoLock = true;
-        return true;
-      }
-      await new Promise(r => setTimeout(r, 5));
-    }
-    return false;
-  };
-
-  socket.on('place_bid', async (data) => {
-    if (!isAuctionRunning) {
-      socket.emit('bid_result', { success: false, message: '竞拍未开始' });
-      return;
-    }
-
-    const locked = await acquireLock();
-    if (!locked) {
-      socket.emit('bid_result', { success: false, message: '系统繁忙，请稍后重试' });
-      return;
-    }
-
-    try {
-      currentPrice += 1;
-      totalBids += 1;
-
-      const existingIndex = ranking.findIndex(item => item.userId === data.userId);
-      if (existingIndex >= 0) {
-        ranking[existingIndex].price = currentPrice;
-      } else {
-        ranking.push({ userId: data.userId, price: currentPrice });
-      }
-      ranking.sort((a, b) => b.price - a.price);
-
-      io.to(`auction:${data.auctionId}`).emit('new_bid', {
-        userId: data.userId,
-        newPrice: currentPrice,
-        totalBids
-      });
-
-      io.to(`auction:${data.auctionId}`).emit('ranking_update', ranking);
-
-      if (remainTime < 30000 && remainTime > 0) {
-        remainTime += 10000;
-        io.to(`auction:${data.auctionId}`).emit('auction_extended', {
-          extendSeconds: 10,
-          newRemainTime: remainTime
-        });
-      }
-
-      socket.emit('bid_result', { success: true, newPrice: currentPrice, totalBids });
-    } finally {
-      demoLock = false;
-    }
-  });
-
-  socket.on('disconnect', () => {
-    console.log('用户断开连接:', socket.id);
-  });
-});
+const auctionStates = new Map<number, AuctionState>();
 
 let mockProducts = [
   { id: 1, name: '稀世珠宝', description: '价值连城的稀有珠宝', status: 'PUBLISHED' },
@@ -108,8 +36,111 @@ let mockProducts = [
 ];
 
 let mockAuctions = [
-  { id: 1, productId: 1, startPrice: 0, minIncrement: 1, maxPrice: 100, duration: 300, status: 'PENDING', currentPrice: 0, totalBids: 0 }
+  { id: 1, productId: 1, startPrice: 0, minIncrement: 1, maxPrice: 100, duration: 300, status: 'PENDING', currentPrice: 0, totalBids: 0 },
+  { id: 2, productId: 2, startPrice: 0, minIncrement: 1, maxPrice: 200, duration: 600, status: 'PENDING', currentPrice: 0, totalBids: 0 }
 ];
+
+const initAuctionState = (auctionId: number) => {
+  if (!auctionStates.has(auctionId)) {
+    auctionStates.set(auctionId, {
+      id: auctionId,
+      currentPrice: 0,
+      remainTime: 300000,
+      totalBids: 0,
+      ranking: [],
+      isRunning: false,
+      lock: false,
+      countdownTimer: null
+    });
+  }
+  return auctionStates.get(auctionId)!;
+};
+
+const acquireLock = async (state: AuctionState) => {
+  for (let i = 0; i < 10; i++) {
+    if (!state.lock) {
+      state.lock = true;
+      return true;
+    }
+    await new Promise(r => setTimeout(r, 5));
+  }
+  return false;
+};
+
+io.on('connection', (socket) => {
+  console.log('新用户连接:', socket.id);
+
+  socket.on('join_auction', async (data) => {
+    const auctionId = parseInt(data.auctionId);
+    const roomName = `auction:${auctionId}`;
+    socket.join(roomName);
+    console.log(`用户 ${data.userId} 加入竞拍房间 #${auctionId}`);
+    
+    const state = initAuctionState(auctionId);
+    socket.emit('state_snapshot', {
+      currentPrice: state.currentPrice,
+      remainTime: state.remainTime,
+      totalBids: state.totalBids,
+      isAuctionRunning: state.isRunning
+    });
+    socket.emit('ranking_update', state.ranking);
+  });
+
+  socket.on('place_bid', async (data) => {
+    const auctionId = parseInt(data.auctionId);
+    const userId = data.userId;
+    const state = initAuctionState(auctionId);
+
+    if (!state.isRunning) {
+      socket.emit('bid_result', { success: false, message: '竞拍未开始' });
+      return;
+    }
+
+    const locked = await acquireLock(state);
+    if (!locked) {
+      socket.emit('bid_result', { success: false, message: '系统繁忙，请稍后重试' });
+      return;
+    }
+
+    try {
+      state.currentPrice += 1;
+      state.totalBids += 1;
+
+      const existingIndex = state.ranking.findIndex(item => item.userId === userId);
+      if (existingIndex >= 0) {
+        state.ranking[existingIndex].price = state.currentPrice;
+      } else {
+        state.ranking.push({ userId, price: state.currentPrice });
+      }
+      state.ranking.sort((a, b) => b.price - a.price);
+
+      const roomName = `auction:${auctionId}`;
+      io.to(roomName).emit('new_bid', {
+        userId,
+        newPrice: state.currentPrice,
+        totalBids: state.totalBids
+      });
+
+      io.to(roomName).emit('ranking_update', state.ranking);
+
+      if (state.remainTime < 30000 && state.remainTime > 0) {
+        state.remainTime += 10000;
+        io.to(roomName).emit('auction_extended', {
+          extendSeconds: 10,
+          newRemainTime: state.remainTime
+        });
+      }
+
+      socket.emit('bid_result', { success: true, newPrice: state.currentPrice, totalBids: state.totalBids });
+    } finally {
+      state.lock = false;
+    }
+  });
+
+  socket.on('disconnect', () => {
+    console.log('用户断开连接:', socket.id);
+  });
+});
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', message: '直播竞拍演示服务运行中 🚀' });
@@ -126,49 +157,92 @@ app.post('/api/products', (req, res) => {
 });
 
 app.get('/api/auctions', (req, res) => {
-  res.json({ success: true, data: mockAuctions });
+  const enrichedAuctions = mockAuctions.map(a => {
+    const state = auctionStates.get(a.id);
+    if (state) {
+      return { ...a, currentPrice: state.currentPrice, totalBids: state.totalBids, status: state.isRunning ? 'ONGOING' : a.status };
+    }
+    return a;
+  });
+  res.json({ success: true, data: enrichedAuctions });
 });
 
 app.post('/api/auctions', (req, res) => {
-  const newAuction = { id: mockAuctions.length + 1, ...req.body, status: 'PENDING', currentPrice: 0, totalBids: 0 };
+  const newAuction = { 
+    id: mockAuctions.length + 1, 
+    ...req.body, 
+    status: 'PENDING', 
+    currentPrice: 0, 
+    totalBids: 0 
+  };
   mockAuctions.push(newAuction);
+  initAuctionState(newAuction.id);
   res.json({ success: true, data: newAuction });
 });
 
 app.post('/api/auctions/:id/start', (req, res) => {
-  isAuctionRunning = true;
-  currentPrice = 0;
-  remainTime = 300000;
-  totalBids = 0;
-  ranking = [];
-  console.log('竞拍已启动！');
+  const auctionId = parseInt(req.params.id);
+  const targetAuction = mockAuctions.find(a => a.id === auctionId);
+  const state = initAuctionState(auctionId);
   
-  const countdown = setInterval(() => {
-    if (!isAuctionRunning || remainTime <= 0) {
-      clearInterval(countdown);
-      isAuctionRunning = false;
-      io.emit('auction_ended', {
-        auctionId: '1',
-        winnerUserId: ranking[0]?.userId,
-        finalPrice: currentPrice
+  if (targetAuction) {
+    targetAuction.status = 'ONGOING';
+  }
+  
+  state.isRunning = true;
+  state.currentPrice = 0;
+  state.remainTime = 300000;
+  state.totalBids = 0;
+  state.ranking = [];
+  
+  console.log(`竞拍 #${auctionId} 已启动！`);
+  
+  if (state.countdownTimer) clearInterval(state.countdownTimer);
+  
+  state.countdownTimer = setInterval(() => {
+    if (!state.isRunning || state.remainTime <= 0) {
+      clearInterval(state.countdownTimer!);
+      state.countdownTimer = null;
+      state.isRunning = false;
+      if (targetAuction) targetAuction.status = 'ENDED';
+      const roomName = `auction:${auctionId}`;
+      io.to(roomName).emit('auction_ended', {
+        auctionId: String(auctionId),
+        winnerUserId: state.ranking[0]?.userId,
+        finalPrice: state.currentPrice
       });
       return;
     }
-    remainTime -= 100;
-    io.emit('countdown_tick', { remainTime });
+    state.remainTime -= 100;
+    const roomName = `auction:${auctionId}`;
+    io.to(roomName).emit('countdown_tick', { remainTime: state.remainTime });
   }, 100);
 
   res.json({ success: true, message: '竞拍已启动' });
 });
 
 app.post('/api/auctions/:id/cancel', (req, res) => {
-  isAuctionRunning = false;
-  io.emit('auction_cancelled', { auctionId: req.params.id });
+  const auctionId = parseInt(req.params.id);
+  const targetAuction = mockAuctions.find(a => a.id === auctionId);
+  const state = auctionStates.get(auctionId);
+  
+  if (targetAuction) {
+    targetAuction.status = 'CANCELLED';
+  }
+  
+  if (state) {
+    state.isRunning = false;
+    if (state.countdownTimer) clearInterval(state.countdownTimer);
+    state.countdownTimer = null;
+  }
+  
+  const roomName = `auction:${auctionId}`;
+  io.to(roomName).emit('auction_cancelled', { auctionId: req.params.id });
   res.json({ success: true, message: '竞拍已取消' });
 });
 
 server.listen(PORT, () => {
   console.log(`\n🎉 演示服务已启动！`);
   console.log(`📍 后端服务地址: http://localhost:${PORT}`);
-  console.log(`\n现在可以启动前端用户端和管理后台体验完整功能！\n`);
+  console.log(`✅ 多竞拍完全隔离模式已开启，不同竞拍活动状态100%独立互不干扰\n`);
 });

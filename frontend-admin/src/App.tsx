@@ -47,6 +47,8 @@ function App() {
 
   useEffect(() => {
     fetchData();
+    const timer = setInterval(fetchData, 3000);
+    return () => clearInterval(timer);
   }, []);
 
   const handleCreateProduct = async (values: any) => {
