@@ -89,6 +89,51 @@ GET /api/auctions
 }
 ```
 
+#### 获取竞拍全局大盘数据
+```http
+GET /api/auctions/:id/dashboard
+```
+**响应示例：**
+```json
+{
+  "success": true,
+  "data": {
+    "onlineCount": 128,
+    "totalBids": 256,
+    "currentPrice": 128,
+    "remainTime": 120000
+  }
+}
+```
+
+#### 获取最近10秒出价热力图数据
+```http
+GET /api/auctions/:id/heatmap
+```
+**响应示例：**
+```json
+{
+  "success": true,
+  "data": [0, 1, 3, 7, 5, 2, 0, 0, 1, 4]
+}
+```
+
+#### 获取技术可视化指标
+```http
+GET /api/auctions/:id/tech-metrics
+```
+**响应示例：**
+```json
+{
+  "success": true,
+  "data": {
+    "latency": 23,
+    "lockStatus": 0,
+    "qps": 12
+  }
+}
+```
+
 #### 创建竞拍活动
 ```http
 POST /api/auctions
@@ -145,8 +190,11 @@ POST /api/auctions/:id/cancel
 |--------|----------|------|
 | `countdown_tick` | `{ remainTime: number }` | 100ms精度倒计时推送 |
 | `new_bid` | `{ userId: string, newPrice: number, totalBids: number }` | 新出价事件 |
+| `bid_barrage` | `{ userId: string, price: number }` | 出价弹幕滚动事件 |
 | `ranking_update` | `Array<{ userId: string, price: number }>` | 实时排行榜更新 |
+| `state_snapshot` | `{ currentPrice: number, remainTime: number, totalBids: number, onlineCount: number, isAuctionRunning: boolean }` | 全量状态快照事件 |
 | `bid_result` | `{ success: boolean, message?: string, newPrice?: number }` | 出价结果返回 |
 | `auction_extended` | `{ extendSeconds: number, newRemainTime: number }` | 竞拍自动延时事件 |
 | `auction_ended` | `{ auctionId: string, winnerUserId?: string, finalPrice: number }` | 竞拍结束事件 |
 | `auction_cancelled` | `{ auctionId: string }` | 竞拍被取消事件 |
+| `system_operation_log` | `{ time: number, operator: string, action: string }` | 系统操作日志全局推送事件 |
