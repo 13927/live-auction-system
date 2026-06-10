@@ -12,14 +12,17 @@ function App() {
   const [currentPrice, setCurrentPrice] = useState(0);
   const [remainTime, setRemainTime] = useState(300000);
   const [totalBids, setTotalBids] = useState(0);
+  const [onlineCount, setOnlineCount] = useState(0);
   const [ranking, setRanking] = useState<{ userId: string; price: number }[]>([]);
   const [isConnected, setIsConnected] = useState(false);
   const [showPriceAnim, setShowPriceAnim] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
   const [showLeadModal, setShowLeadModal] = useState(false);
   const [showOverModal, setShowOverModal] = useState(false);
+  const [bidBarrages, setBidBarrages] = useState<{ id: number; userId: string; price: number }[]>([]);
   const lastPriceRef = useRef(0);
   const myLastRankRef = useRef(-1);
+  const barrageIdRef = useRef(0);
 
   useEffect(() => {
     fetch(`${SERVER_URL}/api/auctions`)
@@ -55,6 +58,7 @@ function App() {
       setCurrentPrice(data.currentPrice);
       setRemainTime(data.remainTime);
       setTotalBids(data.totalBids);
+      setOnlineCount(data.onlineCount || 0);
       lastPriceRef.current = data.currentPrice;
     });
 
@@ -72,16 +76,24 @@ function App() {
       }
     });
 
+    newSocket.on('bid_barrage', (data) => {
+      const newBarrage = { id: barrageIdRef.current++, userId: data.userId, price: data.price };
+      setBidBarrages(prev => [...prev, newBarrage]);
+      setTimeout(() => {
+        setBidBarrages(prev => prev.filter(b => b.id !== newBarrage.id));
+      }, 3000);
+    });
+
     newSocket.on('ranking_update', (data) => {
       setRanking(data);
       const myRank = data.findIndex((item: any) => item.userId === customUserId);
       if (myRank === 0 && myLastRankRef.current !== 0) {
         setShowLeadModal(true);
-        setTimeout(() => setShowLeadModal(false), 2000);
+        setTimeout(() => setShowLeadModal(false), 1500);
       }
       if (myRank > 0 && myLastRankRef.current === 0) {
         setShowOverModal(true);
-        setTimeout(() => setShowOverModal(false), 2000);
+        setTimeout(() => setShowOverModal(false), 1500);
       }
       myLastRankRef.current = myRank;
     });
@@ -128,50 +140,52 @@ function App() {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  const isLast10Seconds = remainTime > 0 && remainTime <= 10000;
+
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-900 to-black text-white">
+    <div className="min-h-screen bg-[#0A0A0A] text-white">
       {notification && (
-        <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 bg-red-600 text-white px-6 py-3 rounded-lg shadow-2xl animate-bounce">
+        <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 bg-[#FE2C55] text-white px-6 py-3 rounded-xl shadow-2xl animate-bounce">
           {notification}
         </div>
       )}
 
       {showLeadModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
           <div className="text-center animate-bounce">
-            <div className="text-8xl mb-4">🎉</div>
-            <p className="text-3xl font-bold text-yellow-400">恭喜领先！</p>
+            <div className="text-9xl mb-6">🎉</div>
+            <p className="text-4xl font-bold text-[#FFD700]">恭喜领先！</p>
           </div>
         </div>
       )}
 
       {showOverModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
           <div className="text-center animate-pulse">
-            <div className="text-8xl mb-4">⚡</div>
-            <p className="text-3xl font-bold text-red-500">您已被超越！</p>
+            <div className="text-9xl mb-6">⚡</div>
+            <p className="text-4xl font-bold text-[#FE2C55]">您已被超越！</p>
           </div>
         </div>
       )}
 
       <div className="p-4 max-w-md mx-auto">
         <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-red-500">🛍️ 实时竞拍大师</h1>
-          <p className="text-gray-400 text-sm mt-1">抖音电商直播竞拍</p>
-          <div className={`mt-2 inline-block px-3 py-1 rounded-full text-xs ${isConnected ? 'bg-green-600' : 'bg-red-600'}`}>
-            {isConnected ? '✅ 已连接' : '❌ 未连接'}
+          <h1 className="text-3xl font-bold text-[#FE2C55]">🛍️ 抖音电商直播竞拍</h1>
+          <p className="text-[#B3B3B3] text-sm mt-1">沉浸式实时竞拍体验</p>
+          <div className={`mt-2 inline-block px-4 py-2 rounded-full text-sm font-medium ${isConnected ? 'bg-[#25F4EE] text-black' : 'bg-[#FE2C55] text-white'}`}>
+            {isConnected ? `✅ 在线 ${onlineCount}人` : '❌ 未连接'}
           </div>
         </div>
 
         {!isJoined && (
-          <div className="bg-gray-800 rounded-2xl p-6 mb-6">
-            <h3 className="text-lg font-bold mb-4 text-center">选择竞拍活动并加入</h3>
-            <div className="mb-4">
-              <label className="text-gray-300 text-sm mb-2 block">选择竞拍活动</label>
+          <div className="bg-[#121212] rounded-[20px] p-6 mb-6 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
+            <h3 className="text-xl font-bold mb-6 text-center text-white">选择竞拍活动并加入</h3>
+            <div className="mb-5">
+              <label className="text-[#B3B3B3] text-sm mb-2 block">选择竞拍活动</label>
               <select
                 value={selectedAuctionId}
                 onChange={(e) => setSelectedAuctionId(e.target.value)}
-                className="w-full bg-gray-700 text-white px-4 py-3 rounded-lg text-lg"
+                className="w-full bg-[#1A1A1A] text-white px-4 py-3 rounded-[8px] text-lg border-none outline-none"
               >
                 {auctionList.map(item => (
                   <option key={item.id} value={String(item.id)}>
@@ -180,107 +194,147 @@ function App() {
                 ))}
               </select>
             </div>
-            <div className="mb-4">
-              <label className="text-gray-300 text-sm mb-2 block">您的用户ID</label>
+            <div className="mb-5">
+              <label className="text-[#B3B3B3] text-sm mb-2 block">您的用户ID</label>
               <input
                 type="text"
                 value={customUserId}
                 onChange={(e) => setCustomUserId(e.target.value)}
                 placeholder="例如 1001 / 1002 / 1003"
-                className="w-full bg-gray-700 text-white px-4 py-3 rounded-lg text-center text-lg"
+                className="w-full bg-[#1A1A1A] text-white px-4 py-3 rounded-[8px] text-center text-lg border-none outline-none"
               />
             </div>
             <button
               onClick={handleJoin}
-              className="w-full bg-red-600 hover:bg-red-700 py-4 rounded-xl text-xl font-bold"
+              className="w-full bg-[#FE2C55] hover:bg-[#ff4d6d] py-4 rounded-[12px] text-xl font-bold text-white transition-all transform hover:scale-[1.02]"
             >
               🚀 加入竞拍房间
             </button>
-            <p className="text-gray-400 text-xs text-center mt-3">开多个窗口输入不同用户ID，即可模拟多用户同时竞拍，刷新页面自动记住您的用户ID</p>
+            <p className="text-[#666666] text-xs text-center mt-4">开多个窗口输入不同用户ID，即可模拟多用户同时竞拍，刷新页面自动记住您的用户ID</p>
           </div>
         )}
 
         {isJoined && (
           <div>
-            <div className="bg-gray-800 rounded-2xl overflow-hidden mb-6">
-              <div className="aspect-video bg-gradient-to-br from-purple-900 to-red-900 flex items-center justify-center">
+            <div className="relative bg-[#121212] rounded-[20px] overflow-hidden mb-6 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
+              <div className="aspect-video bg-gradient-to-br from-[#FE2C55] to-[#25F4EE] flex items-center justify-center">
                 <div className="text-center">
-                  <div className="text-6xl mb-4">💎</div>
-                  <p className="text-xl font-bold">稀世珠宝专场</p>
-                  <p className="text-gray-300 text-sm mt-2">当前用户: {customUserId}</p>
+                  <div className="text-7xl mb-4">💎</div>
+                  <p className="text-2xl font-bold text-white">稀世珠宝专场</p>
+                  <p className="text-white/80 text-sm mt-2">当前用户: {customUserId}</p>
                 </div>
+              </div>
+              <div className="absolute top-2 left-0 right-0 h-8 overflow-hidden">
+                {bidBarrages.map(barrage => (
+                  <div
+                    key={barrage.id}
+                    className="absolute text-white text-sm bg-black/60 px-3 py-1 rounded-full whitespace-nowrap backdrop-blur-sm"
+                    style={{
+                      left: '-100%',
+                      animation: 'marquee 3s linear forwards'
+                    }}
+                  >
+                    👤 用户{barrage.userId} 出价 ¥{barrage.price}
+                  </div>
+                ))}
               </div>
             </div>
 
-        <div className="bg-gray-800 rounded-2xl p-6 mb-6">
-          <div className="text-center mb-4">
-            <p className="text-gray-400 text-sm mb-2">当前价格</p>
-            <p className={`text-5xl font-bold text-yellow-400 ${showPriceAnim ? 'animate-price-pop' : ''}`}>
-              ¥ {currentPrice.toFixed(2)}
-            </p>
-          </div>
+            <div className="bg-[#121212] rounded-[20px] p-6 mb-6 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
+              <div className="text-center mb-5">
+                <p className="text-[#B3B3B3] text-sm mb-2">当前价格</p>
+                <p className={`text-6xl font-bold text-[#FFD700] ${showPriceAnim ? 'animate-price-pop' : ''}`}>
+                  ¥ {currentPrice.toFixed(2)}
+                </p>
+              </div>
 
-          <div className="text-center mb-4">
-            <p className="text-gray-400 text-sm mb-2">剩余时间</p>
-            <p className={`text-4xl font-mono font-bold ${remainTime < 30000 ? 'text-red-500 animate-pulse' : 'text-white'}`}>
-              {formatTime(remainTime)}
-            </p>
-          </div>
+              <div className="text-center mb-5">
+                <p className="text-[#B3B3B3] text-sm mb-2">剩余时间</p>
+                <p className={`font-mono font-bold ${isLast10Seconds ? 'text-[#FE2C55] text-8xl animate-pulse' : 'text-5xl text-white'}`}>
+                  {formatTime(remainTime)}
+                </p>
+              </div>
 
-          <div className="flex justify-between text-gray-400 text-sm mb-6">
-            <span>总出价次数: {totalBids}</span>
-            <span>加价幅度: ¥1.00</span>
-          </div>
+              <div className="flex justify-between text-[#B3B3B3] text-sm mb-6">
+                <span>总出价次数: {totalBids}</span>
+                <span>加价幅度: ¥1.00</span>
+              </div>
 
-          <button
-            onClick={handlePlaceBid}
-            disabled={!isConnected}
-            className={`w-full py-5 rounded-xl text-xl font-bold text-white ${
-              isConnected ? 'bg-red-600 hover:bg-red-700 animate-pulse-glow' : 'bg-gray-600 cursor-not-allowed'
-            } transition-all`}
-          >
-            🔥 立即出价 +¥1
-          </button>
-        </div>
+              <button
+                onClick={handlePlaceBid}
+                disabled={!isConnected}
+                className={`w-full py-5 rounded-[12px] text-2xl font-bold text-white transition-all transform hover:scale-[1.02] ${
+                  isConnected ? 'bg-[#FE2C55] hover:bg-[#ff4d6d] animate-pulse-glow shadow-[0_0_30px_rgba(254,44,85,0.6)]' : 'bg-[#333333] cursor-not-allowed'
+                }`}
+              >
+                🔥 立即出价 +¥1
+              </button>
+            </div>
 
-        <div className="bg-gray-800 rounded-2xl p-5">
-          <h3 className="text-lg font-bold mb-4 flex items-center">
-            🏆 实时排行榜
-          </h3>
-          <div className="space-y-3">
-            {ranking.length === 0 ? (
-              <p className="text-gray-500 text-center py-4">暂无出价记录</p>
-            ) : (
-              ranking.map((item, index) => (
-                <div
-                  key={`${item.userId}-${index}`}
-                  className={`flex items-center justify-between p-3 rounded-lg ${
-                    index === 0 ? 'bg-yellow-900/30 border border-yellow-600' :
-                    index === 1 ? 'bg-gray-600/30 border border-gray-500' :
-                    index === 2 ? 'bg-orange-900/30 border border-orange-700' :
-                    'bg-gray-700/30'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className={`w-8 h-8 flex items-center justify-center rounded-full font-bold ${
-                      index === 0 ? 'bg-yellow-500 text-black' :
-                      index === 1 ? 'bg-gray-400 text-black' :
-                      index === 2 ? 'bg-orange-600 text-white' :
-                      'bg-gray-600 text-white'
-                    }`}>
-                      {index + 1}
-                    </span>
-                    <span className="font-medium">用户 {item.userId}</span>
-                  </div>
-                  <span className="font-bold text-yellow-400">¥ {item.price.toFixed(2)}</span>
-                </div>
-              ))
-            )}
+            <div className="bg-[#121212] rounded-[20px] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
+              <h3 className="text-xl font-bold mb-5 flex items-center text-white">
+                🏆 实时排行榜
+              </h3>
+              <div className="space-y-3">
+                {ranking.length === 0 ? (
+                  <p className="text-[#666666] text-center py-8">暂无出价记录</p>
+                ) : (
+                  ranking.map((item, index) => (
+                    <div
+                      key={`${item.userId}-${index}`}
+                      className={`flex items-center justify-between p-4 rounded-[12px] transition-all ${
+                        index === 0 ? 'bg-[#FFD700]/10 border border-[#FFD700]/60 shadow-[0_0_20px_rgba(255,215,0,0.5)]' :
+                        index === 1 ? 'bg-[#C0C0C0]/10 border border-[#C0C0C0]/40' :
+                        index === 2 ? 'bg-[#CD7F32]/10 border border-[#CD7F32]/40' :
+                        'bg-[#1A1A1A]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-4">
+                        <span className={`w-10 h-10 flex items-center justify-center rounded-full font-bold text-lg ${
+                          index === 0 ? 'bg-[#FFD700] text-black' :
+                          index === 1 ? 'bg-[#C0C0C0] text-black' :
+                          index === 2 ? 'bg-[#CD7F32] text-white' :
+                          'bg-[#333333] text-white'
+                        }`}>
+                          {index + 1}
+                        </span>
+                        <span className="font-medium text-white">用户 {item.userId}</span>
+                      </div>
+                      <span className="font-bold text-[#FFD700] text-xl">¥ {item.price.toFixed(2)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-        </div>
         )}
       </div>
+
+      <style>{`
+        @keyframes marquee {
+          0% { transform: translateX(0); }
+          100% { transform: translateX(200vw); }
+        }
+        @keyframes pulse-glow {
+          0%, 100% {
+            box-shadow: 0 0 30px rgba(254, 44, 85, 0.6);
+          }
+          50% {
+            box-shadow: 0 0 50px rgba(254, 44, 85, 0.9);
+          }
+        }
+        @keyframes price-pop {
+          0% { transform: scale(1); }
+          50% { transform: scale(1.3); }
+          100% { transform: scale(1); }
+        }
+        .animate-pulse-glow {
+          animation: pulse-glow 1s ease-in-out infinite;
+        }
+        .animate-price-pop {
+          animation: price-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+      `}</style>
     </div>
   );
 }
