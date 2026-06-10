@@ -3,6 +3,10 @@
 echo "🚀 抖音电商直播竞拍全栈系统 - 一键启动脚本"
 echo "=========================================="
 
+# 获取脚本所在的项目根目录
+PROJECT_ROOT=$(cd "$(dirname "$0")" && pwd)
+cd "$PROJECT_ROOT"
+
 # 检查端口占用
 if lsof -Pi :3000 -sTCP:LISTEN -t >/dev/null ; then
     echo "⚠️  端口3000已被占用，正在杀掉旧进程..."
@@ -23,19 +27,19 @@ echo "✅ 端口清理完成"
 
 # 启动后端演示服务
 echo "📦 启动后端演示服务 (端口3000)..."
-cd backend && npx ts-node --transpile-only src/demo-server.ts &
+cd "$PROJECT_ROOT/backend" && npx ts-node --transpile-only src/demo-server.ts &
 BACKEND_PID=$!
 sleep 2
 
 # 启动用户端H5
 echo "📱 启动用户端H5 (端口5173)..."
-cd ../frontend-user && npm run dev &
+cd "$PROJECT_ROOT/frontend-user" && npm run dev &
 USER_PID=$!
 sleep 2
 
 # 启动商家管理后台
 echo "🛠️  启动商家管理后台 (端口5174)..."
-cd ../frontend-admin && npm run dev &
+cd "$PROJECT_ROOT/frontend-admin" && npm run dev &
 ADMIN_PID=$!
 sleep 2
 
