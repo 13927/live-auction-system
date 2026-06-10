@@ -26,7 +26,6 @@ interface AuctionState {
   isRunning: boolean;
   lock: boolean;
   countdownTimer: NodeJS.Timeout | null;
-  onlineUsers: Set<string>;
   bidHistory: number[];
   operationLogs: { time: number; operator: string; action: string }[];
 }
@@ -54,12 +53,16 @@ const initAuctionState = (auctionId: number) => {
       isRunning: false,
       lock: false,
       countdownTimer: null,
-      onlineUsers: new Set(),
       bidHistory: Array(10).fill(0),
       operationLogs: []
     });
   }
   return auctionStates.get(auctionId)!;
+};
+
+const getRoomOnlineCount = (auctionId: number) => {
+  const roomName = `auction:${auctionId}`;
+  return io.sockets.adapter.rooms.get(roomName)?.size ?? 0;
 };
 
 const acquireLock = async (state: AuctionState) => {
@@ -84,26 +87,28 @@ io.on('connection', (socket) => {
     console.log(`用户 ${userId} 加入竞拍房间 #${auctionId}`);
     
     const state = initAuctionState(auctionId);
-    state.onlineUsers.add(userId);
     socket.data.userId = userId;
     socket.data.auctionId = auctionId;
+    const onlineCount = getRoomOnlineCount(auctionId);
 
     socket.emit('state_snapshot', {
       currentPrice: state.currentPrice,
       remainTime: state.remainTime,
       totalBids: state.totalBids,
       isAuctionRunning: state.isRunning,
-      onlineCount: state.onlineUsers.size
+      onlineCount
     });
     socket.emit('ranking_update', state.ranking);
+    io.to(roomName).emit('online_count_update', { onlineCount });
   });
 
   socket.on('disconnect', () => {
     const auctionId = socket.data.auctionId;
-    const userId = socket.data.userId;
-    if (auctionId && userId) {
-      const state = auctionStates.get(auctionId);
-      if (state) state.onlineUsers.delete(userId);
+    if (auctionId) {
+      const roomName = `auction:${auctionId}`;
+      io.to(roomName).emit('online_count_update', {
+        onlineCount: getRoomOnlineCount(auctionId)
+      });
     }
     console.log('用户断开连接:', socket.id);
   });
@@ -180,8 +185,14 @@ app.get('/api/products', (req, res) => {
 });
 
 app.post('/api/products', (req, res) => {
+  if (!req.body?.name) {
+    res.status(400).json({ success: false, message: '商品名称不能为空' });
+    return;
+  }
+
   const newProduct = { id: mockProducts.length + 1, ...req.body, status: 'PUBLISHED' };
   mockProducts.push(newProduct);
+  io.emit('catalog_updated', { type: 'product_created', productId: newProduct.id });
   res.json({ success: true, data: newProduct });
 });
 
@@ -197,15 +208,25 @@ app.get('/api/auctions', (req, res) => {
 });
 
 app.post('/api/auctions', (req, res) => {
+  const productId = parseInt(req.body?.productId);
+  const targetProduct = mockProducts.find(product => product.id === productId);
+
+  if (!targetProduct) {
+    res.status(400).json({ success: false, message: '关联商品不存在' });
+    return;
+  }
+
   const newAuction = { 
     id: mockAuctions.length + 1, 
-    ...req.body, 
+    ...req.body,
+    productId,
     status: 'PENDING', 
     currentPrice: 0, 
     totalBids: 0 
   };
   mockAuctions.push(newAuction);
   initAuctionState(newAuction.id);
+  io.emit('catalog_updated', { type: 'auction_created', auctionId: newAuction.id });
   res.json({ success: true, data: newAuction });
 });
 
@@ -253,6 +274,7 @@ app.post('/api/auctions/:id/start', (req, res) => {
     operator: 'admin',
     action: `竞拍 #${auctionId} 已启动`
   });
+  io.emit('catalog_updated', { type: 'auction_started', auctionId });
 
   res.json({ success: true, message: '竞拍已启动' });
 });
@@ -281,6 +303,7 @@ app.post('/api/auctions/:id/cancel', (req, res) => {
     operator: 'admin',
     action: `竞拍 #${auctionId} 已取消`
   });
+  io.emit('catalog_updated', { type: 'auction_cancelled', auctionId });
   
   res.json({ success: true, message: '竞拍已取消' });
 });
@@ -291,7 +314,7 @@ app.get('/api/auctions/:id/dashboard', (req, res) => {
   res.json({
     success: true,
     data: {
-      onlineCount: state.onlineUsers.size,
+      onlineCount: getRoomOnlineCount(auctionId),
       totalBids: state.totalBids,
       currentPrice: state.currentPrice,
       remainTime: state.remainTime

@@ -62,6 +62,10 @@ function App() {
       lastPriceRef.current = data.currentPrice;
     });
 
+    newSocket.on('online_count_update', (data) => {
+      setOnlineCount(data.onlineCount || 0);
+    });
+
     newSocket.on('countdown_tick', (data) => {
       setRemainTime(data.remainTime);
     });
@@ -114,6 +118,15 @@ function App() {
       if (!result.success) {
         showNotification(`⚠️ ${result.message}`);
       }
+    });
+
+    newSocket.on('catalog_updated', () => {
+      fetch(`${SERVER_URL}/api/auctions`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.success) setAuctionList(data.data);
+        })
+        .catch(() => {});
     });
 
     setSocket(newSocket);

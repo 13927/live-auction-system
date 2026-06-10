@@ -63,6 +63,9 @@ function App() {
 
     try {
       const socket = io(SERVER_URL, { transports: ['websocket'] });
+      socket.on('catalog_updated', () => {
+        fetchData();
+      });
       socket.on('system_operation_log', (log) => {
         setOperationLogs(prev => [log, ...prev].slice(0, 20));
       });
@@ -81,7 +84,7 @@ function App() {
       message.success('商品创建成功');
       await fetchData();
     } catch (e) {
-      message.success('商品创建成功（演示模式）');
+      message.error('商品创建失败');
     }
     setProductModalVisible(false);
     productForm.resetFields();
@@ -93,7 +96,7 @@ function App() {
       message.success('竞拍活动创建成功');
       await fetchData();
     } catch (e) {
-      message.success('竞拍活动创建成功（演示模式）');
+      message.error('竞拍活动创建失败');
     }
     setAuctionModalVisible(false);
     auctionForm.resetFields();
@@ -105,7 +108,7 @@ function App() {
       message.success('竞拍已启动');
       await fetchData();
     } catch (e) {
-      message.success('竞拍已启动（演示模式）');
+      message.error('竞拍启动失败');
     }
   };
 
@@ -115,7 +118,7 @@ function App() {
       message.success('竞拍已取消');
       await fetchData();
     } catch (e) {
-      message.success('竞拍已取消（演示模式）');
+      message.error('竞拍取消失败');
     }
   };
 
